@@ -1,6 +1,6 @@
 import { Sim, STEP, ORBIT, HOVER, KINDS, TYPES, SIZES, POWERS } from './sim.js';
 import { Bot } from './ai.js';
-import { LEVELS, ZONES, skirmish } from './levels.js';
+import { LEVELS, ZONES, DIFFS, SKILL_BY_DIFF, withDiff, skirmish } from './levels.js';
 import { Renderer, paletteFor, unitIcon } from './render.js';
 import { Sound } from './audio.js';
 import { Input } from './input.js';
@@ -10,8 +10,9 @@ const screen_ = window.screen, $ = id => document.getElementById(id), menu = $('
 const KEY = 'fosforea-v1';
 const save = { stars: {}, music: true, fx: true, vibrate: true, speed: 1, diff: 1, full: true, custom: {}, versus: {} };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
-save.custom = { rivals: 1, skill: 1, size: 1, hazards: true, ...save.custom };
-save.versus = { mode: 'todos', skill: 1, size: 1, hazards: true, pace: 1, ...save.versus };
+if (![0, 1, 2].includes(save.diff)) save.diff = 1;
+save.custom = { rivals: 1, size: 1, hazards: true, ...save.custom };
+save.versus = { mode: 'todos', size: 1, hazards: true, pace: 1, ...save.versus };
 const store = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch {} };
 
 const R = new Renderer($('game')), snd = new Sound();
@@ -28,9 +29,9 @@ const running = () => !(upright() && screen === 'play' && !online()) && screen !
 function begin(l, { as = 'solo', seat = 0, seed = (Math.random() * 1e9) | 0, ai } = {}) {
   level = l; l.hue ??= ZONES[l.zone].hue; kind = as; me = seat;
   let rules = l;
-  if (as === 'solo' && !l.custom) rules = { ...l, prod: [0, 1, 2, 3].map(o => (l.prod?.[o] ?? 1) * (o ? [0.8, 1, 1.15][save.diff] : 1)) };
+  if (as === 'solo') rules = l.custom ? { ...l, ai: l.ai.map(() => SKILL_BY_DIFF[save.diff]) } : withDiff(l, save.diff);
   sim = new Sim(rules, seed);
-  bots = (ai || l.ai.map((k, i) => [i + 1, k])).map(([o, k]) => new Bot(sim, o, k));
+  bots = (ai || rules.ai.map((k, i) => [i + 1, k])).map(([o, k]) => new Bot(sim, o, k));
   if (as === 'demo') bots.push(new Bot(sim, 0, 2));
   pending = []; turns = []; wantState.clear(); stalled = 0; acc = 0; endAt = 0; ping = null; tut = 0;
   input.clear(); input.shared = as === 'shared'; input.ui.hint = null;
@@ -271,7 +272,7 @@ function receive(id, d) {
 }
 function startOnline() {
   const l = newVersus(lobby.mode), seed = (Math.random() * 1e9) | 0, ai = [], text = JSON.stringify(l);
-  for (let i = 0; i < seatsFor(lobby.mode); i++) if (!lobby.seats[i]) ai.push([i, save.versus.skill]);
+  for (let i = 0; i < seatsFor(lobby.mode); i++) if (!lobby.seats[i]) ai.push([i, SKILL_BY_DIFF[save.diff]]);
   pace = save.versus.pace;
   lobby.seats.forEach((id, i) => { if (id && id !== 'yo') net.send({ t: 'start', level: text, seed, me: i, ai, pace }, id); });
   play(JSON.parse(text), { as: 'host', seat: lobby.me, seed, ai });
@@ -295,24 +296,25 @@ const next = () => { const i = LEVELS.findIndex(l => !save.stars[l.id]); return 
 const opts = (set, key, label, list) => `<fieldset><legend>${label}</legend><div class="opts">${list.map(([v, t]) => `<button data-set="${set}" data-opt="${key}" data-v="${v}" aria-pressed="${String((set ? save[set] : save)[key]) === String(v)}">${t}</button>`).join('')}</div></fieldset>`;
 const toggle = (key, label) => `<button data-toggle="${key}" aria-pressed="${save[key]}">${label}: ${save[key] ? 'sí' : 'no'}</button>`;
 const back = (t, extra = '') => `<div class="bar"><button class="round" data-go="home" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>${t}</h2>${extra}</div>`;
-const SKILL = [[0, 'Fácil'], [1, 'Media'], [2, 'Difícil'], [3, 'Experta']], SIZE = [[0, 'Pocas'], [1, 'Normal'], [2, 'Muchas']], PACE = [[1, 'Tranquilo'], [1.5, 'Medio'], [2, 'Rápido']], MODE = [['todos', '1 vs 1'], ['parejas', '2 vs 2']];
+const diffOpts = (label = 'Dificultad') => opts('', 'diff', label, DIFFS.map((t, i) => [i, t]));
+const SIZE = [[0, 'Pocas'], [1, 'Normal'], [2, 'Muchas']], PACE = [[1, 'Tranquilo'], [1.5, 'Medio'], [2, 'Rápido']], MODE = [['todos', '1 vs 1'], ['parejas', '2 vs 2']];
 const seats = () => { const pairs = lobby.mode === 'parejas', pal = paletteFor({ teams: pairs }); return `<div class="seats${pairs ? '' : ' two'}">${(pairs ? [0, 3, 1, 2] : [0, 1]).map(i => { const on = lobby.seats[i], mine = i === lobby.me; return `<div class="seat${on ? '' : ' ai'}" style="background:${pal[i].c}">${pal[i].name}<small>${mine ? 'Tú' : on ? 'Jugador' : pairs ? 'IA, o libre' : 'Esperando'}</small></div>`; }).join('')}</div>`; };
 const UNIT_TEXT = ['Equilibrada. La cría la anémona.', 'Muy rápido, ideal contra espinas. Aporta menos al conquistar. Lo cría la medusa.', 'Lenta y muy resistente. Vale por tres y media al conquistar. La cría la concha.', 'Dispara de lejos y frena a las corazas. La cría el espinar.'];
 
 const SCREENS = {
   play: () => '',
-  home: () => `<section class="home"><h1>Fosforea</h1><p>Enciende el fondo del mar.</p>
+  home: () => `<section class="home"><h1>Fosforea</h1><p>Enciende el fondo del mar.</p>${diffOpts()}
     <button class="go" data-level="${next()}">${Object.keys(save.stars).length ? `Continuar: nivel ${next() + 1}` : 'Jugar'}</button>
     <button data-go="versus">1 vs 1 y 2 vs 2</button><div class="pair"><button data-go="map">Campaña</button><button data-go="custom">Escaramuza</button></div>
     <div class="pair"><button data-go="help">Cómo se juega</button><button data-go="settings">Ajustes</button></div></section>`,
   map: () => back('Campaña', `<span>${Object.values(save.stars).reduce((a, b) => a + b, 0)} / ${LEVELS.length * 3} perlas</span>`) +
-    `<div class="zone">${opts('', 'diff', 'Dificultad', [[0, 'Fácil'], [1, 'Normal'], [2, 'Difícil']]).replace('<div class="opts">', '<div class="opts" style="grid-template-columns:none">')}</div>` +
+    `<div class="zone">${diffOpts().replace('<div class="opts">', '<div class="opts" style="grid-template-columns:none">')}</div>` +
     ZONES.map((z, k) => `<section class="zone"><h3>${z.name}</h3><p>${z.text}</p><div>${LEVELS.filter(l => l.zone === k).map(l =>
       `<button class="lvl${l.id === next() ? ' next' : ''}" data-level="${l.id}" ${open(l.id) ? '' : 'disabled'}><b>${l.id + 1}</b>${l.name}${dots(save.stars[l.id] || 0)}</button>`).join('')}</div></section>`).join(''),
   custom: () => `<section class="sheet wide"><h2>Escaramuza</h2>
-    ${opts('custom', 'rivals', 'Rivales', [[1, '1'], [2, '2'], [3, '3']])}${opts('custom', 'skill', 'Dificultad', SKILL)}${opts('custom', 'size', 'Colonias', SIZE)}${opts('custom', 'hazards', 'Corrientes, remolinos y erizos', [[true, 'Con ellos'], [false, 'Sin ellos']])}
+    ${opts('custom', 'rivals', 'Rivales', [[1, '1'], [2, '2'], [3, '3']])}${diffOpts()}${opts('custom', 'size', 'Colonias', SIZE)}${opts('custom', 'hazards', 'Corrientes, remolinos y erizos', [[true, 'Con ellos'], [false, 'Sin ellos']])}
     <button class="go" data-act="skirmish">Empezar</button><button data-go="home">Volver</button></section>`,
-  versus: () => `<section class="sheet wide head"><h2>1 vs 1 y 2 vs 2</h2>${opts('versus', 'mode', 'Modo', MODE)}${opts('versus', 'skill', 'Nivel de la IA', SKILL)}${opts('versus', 'size', 'Colonias', SIZE)}${opts('versus', 'pace', 'Ritmo entre jugadores', PACE)}
+  versus: () => `<section class="sheet wide head"><h2>1 vs 1 y 2 vs 2</h2>${opts('versus', 'mode', 'Modo', MODE)}${diffOpts('Dificultad de la IA')}${opts('versus', 'size', 'Colonias', SIZE)}${opts('versus', 'pace', 'Ritmo entre jugadores', PACE)}
     <button class="go" data-go="online">En línea</button><div class="row"><button data-act="shared">En este móvil</button><button data-act="versus-ai">Contra la IA</button></div>
     <p class="note">${save.versus.mode === 'parejas' ? 'La IA ocupa los puestos que queden libres.' : 'En este móvil, cada jugador usa un lado de la pantalla.'}</p><button data-go="home">Volver</button></section>`,
   online: () => `<section class="sheet wide"><h2>En línea</h2><p>Crea una sala y pasa el código, o escribe el de otra persona.</p><button class="go" data-act="host">Crear sala</button>
@@ -333,12 +335,12 @@ const SCREENS = {
     <h3 class="sec">Unidades</h3><div class="zoo">${KINDS.map((k, i) => `<div><img src="${unitIcon(i, t)}" alt=""><span><b style="color:var(--ink)">${k.name}.</b> ${UNIT_TEXT[i]}</span></div>`).join('')}</div>
     <h3 class="sec">Poderes</h3><dl><div><dt>Oleada, ${POWERS.oleada.cost} de energía</dt><dd>Tus unidades nadan mucho más rápido durante ${POWERS.oleada.time} segundos.</dd></div><div><dt>Escudo, ${POWERS.escudo.cost}</dt><dd>Una colonia no recibe daño durante ${POWERS.escudo.time} segundos.</dd></div><div><dt>Estallido, ${POWERS.estallido.cost}</dt><dd>Daña a todos los enemigos de una zona.</dd></div><div><dt>Perlas</dt><dd>Pasa por encima con cualquier unidad para ganar energía.</dd></div></dl>
     <h3 class="sec">El mar</h3><p>El fortín dispara a quien se acerca. Las corrientes empujan, la tinta frena, los remolinos teletransportan y los erizos devoran unidades de cualquiera. Pellizca para acercar la cámara.</p><button data-go="home">Volver</button></section>`; },
-  pause: () => `<section class="sheet wide"><h2>${online() ? 'Menú' : 'Pausa'}</h2><p>${online() ? 'La partida en línea sigue en marcha.' : level.name}</p><button class="go" data-go="play">Seguir</button>${online() ? '' : '<button data-act="retry">Reiniciar</button>'}${toggle('music', 'Música')}${toggle('fx', 'Efectos')}<button data-act="quit">${online() ? 'Abandonar' : 'Salir al menú'}</button></section>`,
+  pause: () => `<section class="sheet wide"><h2>${online() ? 'Menú' : 'Pausa'}</h2><p>${online() ? 'La partida en línea sigue en marcha.' : `${level.name}${kind === 'solo' ? ` · ${DIFFS[save.diff]}` : ''}`}</p><button class="go" data-go="play">Seguir</button>${online() ? '' : '<button data-act="retry">Reiniciar</button>'}${toggle('music', 'Música')}${toggle('fx', 'Efectos')}<button data-act="quit">${online() ? 'Abandonar' : 'Salir al menú'}</button></section>`,
   end: ({ win, stars }) => {
     const camp = kind === 'solo' && !level.custom, st = sim.stats[me], w = level.teams ? (sim.winner ? 'lila y hielo' : 'ámbar y coral') : R.team(Math.max(0, sim.winner)).name.toLowerCase();
     const title = kind === 'shared' ? `Gana ${w}` : win ? 'El arrecife es tuyo' : 'Tu luz se ha apagado';
     const again = kind === 'client' ? '<p>Si el anfitrión quiere la revancha, empezará sola.</p>' : kind === 'host' ? '<button class="go" data-act="lobby">Volver a la sala</button>' : '';
-    return `<section class="sheet wide"><h2>${title}</h2>${camp && win ? dots(stars, true) : ''}${!win && camp ? '<p>Prueba a crecer antes de atacar, a usar los poderes, o baja la dificultad en Campaña.</p>' : ''}
+    return `<section class="sheet wide"><h2>${title}</h2>${camp && win ? dots(stars, true) : ''}${!win && camp ? '<p>Prueba a crecer antes de atacar, a usar los poderes, o baja la dificultad en el menú.</p>' : ''}
     ${camp && win && stars < 3 ? `<p>${level.goal?.type === 'survive' ? 'Termina con 4 colonias para lograr las 3 perlas.' : `Gana antes de ${clock(level.par)} para lograr las 3 perlas.`}</p>` : ''}
     <div class="nums"><div><b>${clock(sim.time)}</b>tiempo</div><div><b>${st.made}</b>unidades</div><div><b>${st.captured}</b>conquistas</div></div>
     ${again || (win && camp && level.id < LEVELS.length - 1 ? `<button class="go" data-level="${level.id + 1}">Siguiente nivel</button><button data-act="retry">Repetir</button>` : `<button class="go" data-act="retry">${win || !camp ? 'Repetir' : 'Reintentar'}</button>`)}<button data-act="quit">Salir al menú</button></section>`;
@@ -363,8 +365,8 @@ addEventListener('popstate', goBack);
 addEventListener('pagehide', () => net?.close());
 
 const seed = () => (Math.random() * 1e6) | 0;
-const newSkirmish = () => skirmish({ ...save.custom, seed: seed() });
-const newVersus = mode => { const l = skirmish({ ...save.versus, mode, rivals: 1, seed: seed() }); l.versus = true; l.hue = ZONES[l.zone].hue; return l; };
+const newSkirmish = () => skirmish({ ...save.custom, skill: 1, seed: seed() });
+const newVersus = mode => { const l = skirmish({ ...save.versus, skill: 1, mode, rivals: 1, seed: seed() }); l.versus = true; l.hue = ZONES[l.zone].hue; return l; };
 const demoLevel = () => LEVELS[[2, 7, 10, 13, 19][Math.random() * 5 | 0]];
 const roomLink = () => `${location.origin}${location.pathname}?sala=${lobby.code}`;
 const ACTIONS = {
@@ -372,7 +374,7 @@ const ACTIONS = {
   quit: () => { const c = level.custom; leave(); show(c ? 'home' : 'map'); },
   skirmish: () => play(newSkirmish()),
   'versus-ai': () => play(newVersus(save.versus.mode)),
-  shared: () => { const pairs = save.versus.mode === 'parejas'; play(newVersus(save.versus.mode), { as: 'shared', ai: pairs ? [[2, save.versus.skill], [3, save.versus.skill]] : [] }); },
+  shared: () => { const pairs = save.versus.mode === 'parejas'; play(newVersus(save.versus.mode), { as: 'shared', ai: pairs ? [[2, SKILL_BY_DIFF[save.diff]], [3, SKILL_BY_DIFF[save.diff]]] : [] }); },
   host: () => connect(),
   join: () => { const c = $('code').value.trim().toUpperCase(); if (/^[A-Z0-9]{5}$/.test(c)) connect(c); else $('code').focus(); },
   start: startOnline, lobby: () => { show('lobby'); shareLobby(); },

@@ -92,6 +92,11 @@ export const LEVELS = [
 ];
 // Tiempo (segundos de juego) para lograr las 3 perlas
 const PAR = [90, 210, 150, 170, 200, 150, 250, 210, 130, 260, 400, 590, 160, 230, 300, 120, 320, 150, 330, 300, 340, 140, 350, 520];
+// Dificultad: 0 fácil, 1 medio, 2 difícil. Cambia la astucia de la IA y, en la campaña, también cuánto cría.
+export const DIFFS = ['Fácil', 'Medio', 'Difícil'];
+export const SKILL_BY_DIFF = [0, 1, 3];
+export const withDiff = (l, d) => ({ ...l, ai: l.ai.map(k => Math.max(0, Math.min(3, k + d - 1))),
+  prod: [0, 1, 2, 3].map(o => (l.prod?.[o] ?? 1) * (o ? [0.8, 1, l.owners > 3 ? 0.93 : 1][d] : 1)) });
 LEVELS.forEach((l, i) => { l.id = i; l.par = PAR[i]; l.powers = l.zone > 0; });
 
 const pickType = r => r < 0.46 ? 'normal' : r < 0.62 ? 'vivero' : r < 0.76 ? 'concha' : r < 0.9 ? 'espinar' : 'fortin';

@@ -2,7 +2,7 @@
 
 Juego de estrategia en tiempo real para el móvil. Haces crecer colonias luminosas en el fondo del mar, envías bancos de larvas y conquistas el arrecife. Funciona en el navegador, sin instalar nada, y también sin conexión.
 
-- Campaña de 24 niveles en 4 zonas, con tres objetivos (conquistar, resistir y dominar el centro) y tres dificultades.
+- Campaña de 24 niveles en 4 zonas, con tres objetivos (conquistar, resistir y dominar el centro) y tres dificultades (fácil, medio y difícil) que valen para todos los modos.
 - 1 vs 1 y 2 vs 2: en línea con código de sala, en el mismo móvil o contra la IA. Y escaramuzas de hasta 4 bandos.
 - Colonias de cuatro tamaños y hasta cuatro niveles. Cinco tipos: anémona, medusa, concha, espinar y fortín.
 - Cuatro unidades: larva, dardo, coraza y espina, cada una con sus ventajas.
