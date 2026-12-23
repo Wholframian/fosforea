@@ -63,6 +63,8 @@ export class Sound {
     if (name === 'capture') [12, 15, 19, 24].forEach((n, i) => this.tone(n, t + i * 0.07, 0.6, 0.12, 'triangle'));
     if (name === 'level') [12, 19, 27].forEach((n, i) => this.tone(n, t + i * 0.05, 0.7, 0.12));
     if (name === 'fall') this.tone(7, t, 0.7, 0.16, 'triangle', this.sfx, -14);
+    if (name === 'pearl') [24, 31, 36].forEach((n, i) => this.tone(n, t + i * 0.06, 0.5, 0.09));
+    if (name === 'cast') { this.tone(0, t, 0.8, 0.16, 'triangle', this.sfx, 19); this.tone(24, t + 0.1, 0.6, 0.07); }
     if (name === 'win') [12, 15, 19, 24, 27, 31].forEach((n, i) => this.tone(n, t + i * 0.13, 1.3, 0.13, 'triangle'));
     if (name === 'lose') [15, 12, 7, 3].forEach((n, i) => this.tone(n, t + i * 0.24, 1.2, 0.13, 'triangle'));
   }

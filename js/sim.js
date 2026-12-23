@@ -1,285 +1,411 @@
-// Simulación pura (sin DOM): se puede ejecutar en el navegador o en Node para pruebas.
+// Simulación pura (sin DOM) y determinista: con la misma semilla y las mismas
+// órdenes da exactamente el mismo resultado en cualquier dispositivo. El modo en
+// línea depende de ello, así que aquí no se usan Math.sin, Math.hypot ni Math.random.
 export const STEP = 1 / 30;
-export const MAX_UNITS = 2200;
+export const MAX_UNITS = 2400;
 export const MAX_OWNERS = 4;
 export const NEUTRAL = -1;
-// Estados de una larva
+// Estados de una unidad
 export const ORBIT = 0, HOVER = 1, GO_POINT = 2, GO_ENTER = 3, GO_GATHER = 4;
 
-const UNIT_SPEED = 72;
-const HIT = 9;
+// Unidades. val: cuánto aporta al entrar en una colonia (y cuánto ocupa de población).
+export const KINDS = [
+  { name: 'Larva', speed: 72, hp: 2, atk: 2, val: 1, rate: 1, hit: 10 },
+  { name: 'Dardo', speed: 118, hp: 2, atk: 2, val: 0.8, rate: 1.1, hit: 10 },
+  { name: 'Coraza', speed: 50, hp: 8, atk: 2, val: 3.5, rate: 0.29, hit: 14 },
+  { name: 'Espina', speed: 62, hp: 2, atk: 2, val: 1.5, rate: 0.55, hit: 10, range: 95, shot: 2, every: 1.1 },
+];
+export const LARVA = 0, DARDO = 1, CORAZA = 2, ESPINA = 3;
+// Colonias: qué cría cada tipo
+export const TYPES = {
+  normal: { name: 'Anémona', kind: LARVA, rate: 1, hp: 0 },
+  vivero: { name: 'Medusa', kind: DARDO, rate: 1, hp: -8 },
+  concha: { name: 'Concha', kind: CORAZA, rate: 1, hp: 12 },
+  espinar: { name: 'Espinar', kind: ESPINA, rate: 1, hp: 0 },
+  fortin: { name: 'Fortín', kind: LARVA, rate: 0.6, hp: 25 },
+};
+// Tamaños: cuanto mayor es la colonia, más cría, más aguanta y más cuesta tomarla y mejorarla.
+// El tamaño marca también su nivel máximo.
+export const SIZES = [null,
+  { name: 'Pequeña', r: 23, rate: 0.7, hp: 0.7, cost: 0.7 },
+  { name: 'Mediana', r: 34, rate: 1, hp: 1, cost: 1 },
+  { name: 'Grande', r: 46, rate: 1.35, hp: 1.35, cost: 1.3 },
+  { name: 'Gigante', r: 60, rate: 1.75, hp: 1.8, cost: 1.65 },
+];
+// Poderes: gastan energía, que se recupera sola y con las perlas.
+export const POWERS = {
+  oleada: { name: 'Oleada', cost: 40, time: 8 },
+  escudo: { name: 'Escudo', cost: 45, time: 10 },
+  estallido: { name: 'Estallido', cost: 60, r: 95, dmg: 6 },
+};
+const PEARL_EVERY = 28, PEARL_GAIN = 30, ENERGY_RATE = 0.8;
+const RATE = [0, 0.8, 1.4, 1.9, 2.3];
+const GROW = [0, 40, 75, 120];
+const NEED = [0, 18, 32, 48, 66];
 const CELL = 26;
-const CLAIM_BY_MAX = [0, 16, 26, 40];
-const GROW_COST = [0, 40, 80];
-const FORT_RANGE = 125;
+export const fortRange = 125;
 
-export const growCost = c => GROW_COST[c.level] || 0;
-export const maxHp = c => (c.type === 'vivero' ? 18 : 30) + 25 * (c.level - 1) + (c.type === 'fortin' ? 25 : 0);
-export const fortRange = FORT_RANGE;
+export const rateOf = (c, level = c.level) => RATE[level] * SIZES[c.maxLevel].rate * TYPES[c.type].rate; // valor por segundo aproximado
+export const growCost = c => c.level < c.maxLevel ? Math.round(GROW[c.level] * SIZES[c.maxLevel].cost) : 0;
+const needOf = c => Math.round(NEED[c.level] * SIZES[c.maxLevel].cost);
+export const maxHp = c => Math.round((32 + 20 * (c.level - 1)) * SIZES[c.maxLevel].hp) + TYPES[c.type].hp;
 
-export function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const PI = 3.141592653589793, TAU = PI * 2;
+export const dsin = a => {
+  a -= Math.floor(a / TAU + 0.5) * TAU;
+  if (a > PI / 2) a = PI - a; else if (a < -PI / 2) a = -PI - a;
+  const s = a * a;
+  return a * (1 + s * (-1 / 6 + s * (1 / 120 + s * (-1 / 5040 + s / 362880))));
+};
+export const dcos = a => dsin(a + PI / 2);
+export const hyp = (x, y) => Math.sqrt(x * x + y * y);
+
+export const nextRand = o => {
+  const a = o.seed = (o.seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(a ^ (a >>> 15), 1 | a);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+export const rng = seed => { const o = { seed: seed | 0 }; return () => nextRand(o); };
+
+const F32 = ['x', 'y', 'vx', 'vy', 'tx', 'ty', 'ph', 'hp', 'cd'], I32 = ['uid'], U8 = ['own', 'kind', 'st', 'dead'], I16 = ['home', 'via'];
+const FIELDS = [...F32, ...I32, ...U8, ...I16];
 
 export class Sim {
   constructor(level, seed = 1) {
     this.level = level;
-    this.w = level.w || 900;
-    this.h = level.h || 1400;
-    this.rand = rng(seed);
-    this.time = 0;
+    this.w = level.w || 900; this.h = level.h || 1400;
+    this.seed = seed | 0;
+    this.time = 0; this.tick = 0; this.nextUid = 1;
     this.events = [];
-    this.result = null; // 'win' | 'lose'
+    this.winner = null; // equipo ganador; -1 si solo se sabe que el jugador ha perdido
     this.owners = level.owners;
+    this.teams = level.teams || [0, 1, 2, 3];
     this.prod = level.prod || [1, 1, 1, 1];
     this.goal = level.goal || { type: 'conquer' };
-    this.hold = new Float32Array(MAX_OWNERS);
-    this.alive = Array.from({ length: MAX_OWNERS }, (_, i) => i < this.owners);
-    this.stats = { made: 0, lost: 0, captured: 0 };
+    this.hold = [0, 0, 0, 0];
+    this.alive = [0, 1, 2, 3].map(i => i < this.owners);
+    this.stats = [0, 1, 2, 3].map(() => ({ made: 0, lost: 0, captured: 0 }));
 
     this.colonies = level.colonies.map(([x, y, max, owner = NEUTRAL, type = 'normal', lvl = 1], i) => {
-      const c = { i, x, y, maxLevel: max, owner, type, level: lvl, r: 25 + max * 7, hp: 0, growth: 0,
-        claim: 0, claimer: NEUTRAL, need: CLAIM_BY_MAX[max], spawn: this.rand(), cool: 0, flash: 0 };
-      c.hp = maxHp(c);
+      const c = { i, x, y, maxLevel: max, owner, type, level: lvl, r: 0, hp: 0, growth: 0,
+        claim: 0, claimer: NEUTRAL, need: 0, spawn: this.rand(), cool: 0, flash: 0, shield: 0 };
+      c.need = needOf(c); this.sized(c); c.hp = maxHp(c);
       return c;
     });
-    this.currents = level.currents || [];   // {x,y,r,ax,ay}
-    this.inks = level.inks || [];           // {x,y,r}
+    this.currents = level.currents || []; // {x,y,r,ax,ay}
+    this.inks = level.inks || [];         // {x,y,r}
     this.gates = (level.gates || []).map(([ax, ay, bx, by]) => ({ ax, ay, bx, by }));
-    this.urchins = (level.urchins || []).map(u => ({ path: u.path, speed: u.speed || 40, r: u.r || 26,
-      x: u.path[0][0], y: u.path[0][1], k: 1, cool: 0 }));
+    this.urchins = (level.urchins || []).map(u => ({ path: u.path, speed: u.speed || 40, r: u.r || 26, x: u.path[0][0], y: u.path[0][1], k: 1, cool: 0 }));
 
-    const F = () => new Float32Array(MAX_UNITS);
+    this.energy = [30, 30, 30, 30]; this.boost = [0, 0, 0, 0];
+    this.pearls = []; this.pearlAt = 15;
+
     this.n = 0;
-    this.x = F(); this.y = F(); this.vx = F(); this.vy = F(); this.tx = F(); this.ty = F(); this.ph = F();
-    this.own = new Uint8Array(MAX_UNITS); this.st = new Uint8Array(MAX_UNITS);
-    this.sel = new Uint8Array(MAX_UNITS); this.dead = new Uint8Array(MAX_UNITS);
-    this.home = new Int16Array(MAX_UNITS); this.via = new Int8Array(MAX_UNITS);
-    this.count = new Int32Array(MAX_OWNERS);
+    for (const f of F32) this[f] = new Float32Array(MAX_UNITS);
+    for (const f of I32) this[f] = new Int32Array(MAX_UNITS);
+    for (const f of U8) this[f] = new Uint8Array(MAX_UNITS);
+    for (const f of I16) this[f] = new Int16Array(MAX_UNITS);
+    this.sel = new Uint8Array(MAX_UNITS); // selección del jugador: no forma parte de la simulación
+    this.count = [0, 0, 0, 0]; this.pop = [0, 0, 0, 0];
 
     this.gw = Math.ceil(this.w / CELL) + 2; this.gh = Math.ceil(this.h / CELL) + 2;
     this.head = new Int32Array(this.gw * this.gh * MAX_OWNERS);
     this.next = new Int32Array(MAX_UNITS);
     this.mask = new Uint8Array(this.gw * this.gh);
 
-    const start = level.start || [30, 30, 30, 30];
-    const first = {};
+    const start = level.start || [30, 30, 30, 30], first = {};
     for (const c of this.colonies) if (c.owner >= 0 && !first[c.owner]) {
       first[c.owner] = 1;
-      for (let k = 0; k < start[c.owner]; k++) this.spawn(c);
+      const k = Math.round(start[c.owner] / KINDS[TYPES[c.type].kind].val);
+      for (let j = 0; j < k; j++) this.spawn(c);
     }
   }
 
+  rand() { return nextRand(this); }
+  sized(c) { c.r = SIZES[c.maxLevel].r + (c.level - 1) * 3; }
+  foes(a, b) { return this.teams[a] !== this.teams[b]; }
   cap(o) {
     let l = 0;
     for (const c of this.colonies) if (c.owner === o) l += c.level;
-    return Math.min(MAX_UNITS / 4 - 20, 60 + 60 * l);
+    return Math.min(420, 50 + 40 * l);
   }
 
   spawn(c) {
     if (this.n >= MAX_UNITS) return;
-    const i = this.n++, a = this.rand() * 6.283, d = c.r * 0.6;
-    this.x[i] = c.x + Math.cos(a) * d; this.y[i] = c.y + Math.sin(a) * d;
-    this.vx[i] = Math.cos(a) * 60; this.vy[i] = Math.sin(a) * 60;
-    this.own[i] = c.owner; this.st[i] = ORBIT; this.home[i] = c.i; this.via[i] = -1;
-    this.sel[i] = 0; this.dead[i] = 0; this.ph[i] = this.rand() * 6.283;
-    this.count[c.owner]++;
-    if (c.owner === 0) this.stats.made++;
+    const i = this.n++, a = this.rand() * TAU, d = c.r * 0.6, k = TYPES[c.type].kind, o = c.owner;
+    this.x[i] = c.x + dcos(a) * d; this.y[i] = c.y + dsin(a) * d;
+    this.vx[i] = dcos(a) * 60; this.vy[i] = dsin(a) * 60; this.tx[i] = c.x; this.ty[i] = c.y;
+    this.own[i] = o; this.kind[i] = k; this.hp[i] = KINDS[k].hp; this.cd[i] = this.rand();
+    this.st[i] = ORBIT; this.home[i] = c.i; this.via[i] = -1; this.uid[i] = this.nextUid++;
+    this.sel[i] = 0; this.dead[i] = 0; this.ph[i] = this.rand() * TAU;
+    this.count[o]++; this.pop[o] += KINDS[k].val; this.stats[o].made++;
   }
 
   colonyAt(x, y, pad = 0) {
     let best = null, bd = 1e9;
     for (const c of this.colonies) {
-      const d = Math.hypot(c.x - x, c.y - y) - c.r - pad;
+      const d = hyp(c.x - x, c.y - y) - c.r - pad;
       if (d < 0 && d < bd) { bd = d; best = c; }
     }
     return best;
   }
 
-  // Mejor ruta: directa (-1) o a través de un remolino (2*i ó 2*i+1)
+  // Mejor ruta: directa (-1) o por un remolino (2*i ó 2*i+1)
   route(x, y, tx, ty) {
-    let best = Math.hypot(tx - x, ty - y), via = -1;
-    this.gates.forEach((g, i) => {
-      const d1 = Math.hypot(g.ax - x, g.ay - y) + Math.hypot(tx - g.bx, ty - g.by) + 20;
-      const d2 = Math.hypot(g.bx - x, g.by - y) + Math.hypot(tx - g.ax, ty - g.ay) + 20;
+    let best = hyp(tx - x, ty - y), via = -1;
+    for (let i = 0; i < this.gates.length; i++) {
+      const g = this.gates[i];
+      const d1 = hyp(g.ax - x, g.ay - y) + hyp(tx - g.bx, ty - g.by) + 20;
+      const d2 = hyp(g.bx - x, g.by - y) + hyp(tx - g.ax, ty - g.ay) + 20;
       if (d1 < best) { best = d1; via = i * 2; }
       if (d2 < best) { best = d2; via = i * 2 + 1; }
-    });
+    }
     return { d: best, via };
   }
 
-  // Envía larvas (lista de índices) a un punto o colonia.
-  // mode: 'enter' (alimentar / atacar) o 'gather' (agruparse alrededor).
+  // mode: 'enter' (alimentar, curar o atacar) o 'gather' (agruparse alrededor)
   orderColony(ids, c, mode = 'enter') {
     for (const i of ids) {
       this.st[i] = mode === 'enter' ? GO_ENTER : GO_GATHER;
-      this.home[i] = c.i;
-      this.tx[i] = c.x; this.ty[i] = c.y;
+      this.home[i] = c.i; this.tx[i] = c.x; this.ty[i] = c.y;
       this.via[i] = this.route(this.x[i], this.y[i], c.x, c.y).via;
     }
   }
-
   orderPoint(ids, x, y) {
-    const R = Math.sqrt(ids.length) * 3.6;
+    const R = Math.sqrt(ids.length) * 4.4;
     for (const i of ids) {
-      const a = this.rand() * 6.283, d = Math.sqrt(this.rand()) * R;
-      this.tx[i] = Math.min(this.w - 6, Math.max(6, x + Math.cos(a) * d));
-      this.ty[i] = Math.min(this.h - 6, Math.max(6, y + Math.sin(a) * d));
+      const a = this.rand() * TAU, d = Math.sqrt(this.rand()) * R;
+      this.tx[i] = Math.min(this.w - 6, Math.max(6, x + dcos(a) * d));
+      this.ty[i] = Math.min(this.h - 6, Math.max(6, y + dsin(a) * d));
       this.st[i] = GO_POINT; this.home[i] = -1;
       this.via[i] = this.route(this.x[i], this.y[i], x, y).via;
     }
   }
-
-  // Toque genérico del jugador
-  order(ids, x, y) {
+  // Qué se ordena al señalar un punto: entrar, agruparse o esperar en el agua
+  aim(o, x, y) {
     const c = this.colonyAt(x, y, 10);
-    if (c) { this.orderColony(ids, c, 'enter'); return c; }
+    if (c) {
+      const mine = c.owner >= 0 && !this.foes(o, c.owner);
+      return { c, mode: mine && c.hp >= maxHp(c) && c.level >= c.maxLevel ? 'gather' : 'enter' };
+    }
     const near = this.colonyAt(x, y, 55);
-    if (near && near.owner === this.own[ids[0]]) { this.orderColony(ids, near, 'gather'); return near; }
-    this.orderPoint(ids, x, y);
-    return null;
+    if (near && near.owner >= 0 && !this.foes(o, near.owner)) return { c: near, mode: 'gather' };
+    return { x, y };
+  }
+  // Orden de un jugador: {o, ids:[uid], x, y}
+  command(cmd) {
+    if (cmd.p) return void this.cast(cmd.o, cmd.p, cmd.x, cmd.y);
+    const want = new Set(cmd.ids), ids = [];
+    for (let i = 0; i < this.n; i++) if (this.own[i] === cmd.o && !this.dead[i] && want.has(this.uid[i])) ids.push(i);
+    if (!ids.length) return;
+    const t = this.aim(cmd.o, cmd.x, cmd.y);
+    if (t.c) this.orderColony(ids, t.c, t.mode); else this.orderPoint(ids, t.x, t.y);
   }
 
-  // Quien iba de camino a esta colonia pasa a orbitarla en vez de sacrificarse.
-  release(c, o) {
-    for (let i = 0; i < this.n; i++)
-      if (this.st[i] === GO_ENTER && this.home[i] === c.i && this.own[i] === o) this.st[i] = GO_GATHER;
+  // Lanza un poder. Devuelve false si no se puede.
+  cast(o, p, x, y) {
+    const P = POWERS[p];
+    if (!this.level.powers || !this.alive[o] || this.energy[o] < P.cost) return false;
+    if (p === 'oleada') this.boost[o] = P.time;
+    if (p === 'escudo') {
+      const c = this.colonyAt(x, y, 40);
+      if (!c || c.owner < 0 || this.foes(o, c.owner)) return false;
+      c.shield = P.time; x = c.x; y = c.y;
+    }
+    if (p === 'estallido') for (let i = 0; i < this.n; i++) if (!this.dead[i] && this.foes(this.own[i], o)) {
+      const a = this.x[i] - x, b = this.y[i] - y;
+      if (a * a + b * b < P.r * P.r) this.hurt(i, P.dmg);
+    }
+    this.energy[o] -= P.cost;
+    this.events.push({ t: 'cast', p, x, y, o });
+    return true;
   }
 
-  kill(i, quiet) {
-    if (this.dead[i]) return;
-    this.dead[i] = 1;
-    this.count[this.own[i]]--;
-    if (this.own[i] === 0 && !quiet) this.stats.lost++;
-    if (!quiet) this.events.push({ t: 'pop', x: this.x[i], y: this.y[i], o: this.own[i] });
-  }
-
-  arrive(i, c) {
-    const o = this.own[i];
-    if (c.owner === o) {
-      const m = maxHp(c);
-      if (c.hp < m) { c.hp = Math.min(m, c.hp + 1); this.kill(i, true); c.flash = 1; }
-      else if (c.level < c.maxLevel) {
-        c.growth++; this.kill(i, true); c.flash = 1;
-        this.events.push({ t: 'feed', x: c.x, y: c.y, o, k: c.growth / growCost(c) });
-        if (c.growth >= growCost(c)) {
-          c.level++; c.growth = 0; c.hp = maxHp(c);
-          this.events.push({ t: 'level', x: c.x, y: c.y, o, c });
-          this.release(c, o);
-        }
-      } else this.st[i] = ORBIT;
-    } else if (c.owner === NEUTRAL) {
-      this.kill(i, true); c.flash = 1;
-      if (c.claimer === o || c.claim <= 0) {
-        c.claimer = o; c.claim++;
-        this.events.push({ t: 'feed', x: c.x, y: c.y, o, k: c.claim / c.need });
-        if (c.claim >= c.need) {
-          c.owner = o; c.claim = 0; c.claimer = NEUTRAL; c.level = 1; c.growth = 0; c.hp = maxHp(c); c.spawn = 0;
-          if (o === 0) this.stats.captured++;
-          this.events.push({ t: 'capture', x: c.x, y: c.y, o, c });
-          this.release(c, o);
-        }
-      } else c.claim--;
-    } else {
-      this.kill(i); c.hp--; c.flash = 1;
-      if (c.hp <= 0) {
-        const old = c.owner;
-        c.owner = NEUTRAL; c.level = 1; c.growth = 0; c.claim = 0; c.claimer = NEUTRAL;
-        this.events.push({ t: 'fall', x: c.x, y: c.y, o: old, by: o, c });
+  // Perlas: aparecen por parejas simétricas, para que nadie tenga ventaja
+  sea(dt) {
+    if (!this.level.powers) return;
+    for (let o = 0; o < this.owners; o++) { if (this.alive[o]) this.energy[o] = Math.min(100, this.energy[o] + ENERGY_RATE * dt); this.boost[o] = Math.max(0, this.boost[o] - dt); }
+    if (this.time >= this.pearlAt && this.pearls.length < 4) {
+      this.pearlAt = this.time + PEARL_EVERY;
+      for (let k = 0; k < 20; k++) {
+        const x = 90 + this.rand() * (this.w - 180), y = this.h * (0.3 + this.rand() * 0.4);
+        if (this.colonyAt(x, y, 60) || this.colonyAt(this.w - x, this.h - y, 60)) continue;
+        this.pearls.push({ x, y }, { x: this.w - x, y: this.h - y }); break;
+      }
+    }
+    for (let k = this.pearls.length - 1; k >= 0; k--) {
+      const p = this.pearls[k];
+      for (let i = 0; i < this.n; i++) {
+        const a = this.x[i] - p.x, b = this.y[i] - p.y;
+        if (this.dead[i] || a * a + b * b > 484) continue;
+        const o = this.own[i];
+        this.energy[o] = Math.min(100, this.energy[o] + PEARL_GAIN);
+        this.pearls.splice(k, 1); this.events.push({ t: 'pearl', x: p.x, y: p.y, o });
+        break;
       }
     }
   }
 
+  // Quien iba de camino a esta colonia pasa a rodearla en vez de sacrificarse.
+  release(c, team) {
+    for (let i = 0; i < this.n; i++)
+      if (this.st[i] === GO_ENTER && this.home[i] === c.i && this.teams[this.own[i]] === team) this.st[i] = GO_GATHER;
+  }
+
+  kill(i, quiet) {
+    if (this.dead[i]) return;
+    const o = this.own[i];
+    this.dead[i] = 1; this.count[o]--; this.pop[o] -= KINDS[this.kind[i]].val;
+    if (!quiet) { this.stats[o].lost++; this.events.push({ t: 'pop', x: this.x[i], y: this.y[i], o, k: this.kind[i] }); }
+  }
+  hurt(i, d) { this.hp[i] -= d; if (this.hp[i] <= 0) this.kill(i); }
+
+  arrive(i, c) {
+    const o = this.own[i], v = KINDS[this.kind[i]].val;
+    if (c.owner >= 0 && !this.foes(c.owner, o)) {
+      const m = maxHp(c);
+      if (c.hp < m) { c.hp = Math.min(m, c.hp + v); this.kill(i, true); c.flash = 1; }
+      else if (c.level < c.maxLevel) {
+        c.growth += v; this.kill(i, true); c.flash = 1;
+        this.events.push({ t: 'feed', x: c.x, y: c.y, o, k: c.growth / growCost(c) });
+        if (c.growth >= growCost(c)) {
+          c.level++; c.growth = 0; this.sized(c); c.hp = maxHp(c);
+          this.events.push({ t: 'level', x: c.x, y: c.y, o: c.owner, i: c.i });
+          this.release(c, this.teams[o]);
+        }
+      } else this.st[i] = ORBIT;
+    } else if (c.owner === NEUTRAL) {
+      this.kill(i, true); c.flash = 1;
+      if (c.claim <= 0 || !this.foes(c.claimer, o)) {
+        if (c.claim <= 0) { c.claimer = o; c.claim = 0; }
+        c.claim += v;
+        this.events.push({ t: 'feed', x: c.x, y: c.y, o, k: c.claim / c.need });
+        if (c.claim >= c.need) {
+          const w = c.claimer;
+          c.owner = w; c.claim = 0; c.claimer = NEUTRAL; c.growth = 0; c.hp = maxHp(c) * 0.6; c.spawn = 0;
+          this.stats[w].captured++;
+          this.events.push({ t: 'capture', x: c.x, y: c.y, o: w, i: c.i });
+          this.release(c, this.teams[w]);
+        }
+      } else c.claim -= v;
+    } else {
+      this.kill(i); c.flash = 1;
+      if (c.shield > 0) return;
+      c.hp -= v;
+      if (c.hp <= 0) {
+        const old = c.owner; // al caer pierde un nivel y queda libre
+        c.owner = NEUTRAL; c.level = Math.max(1, c.level - 1); c.growth = 0; c.claim = 0; c.claimer = NEUTRAL;
+        c.need = Math.round(needOf(c) * 0.6); c.shield = 0; this.sized(c);
+        this.events.push({ t: 'fall', x: c.x, y: c.y, o: old, by: o, i: c.i });
+      }
+    }
+  }
+
+  cellOf(x, y) {
+    const { gw, gh } = this;
+    return Math.min(gh - 1, Math.max(0, (y / CELL | 0) + 1)) * gw + Math.min(gw - 1, Math.max(0, (x / CELL | 0) + 1));
+  }
+  // Enemigo más cercano a la unidad i dentro de R
+  nearest(i, R) {
+    const { gw, gh, head, next, mask, x, y, dead } = this, cells = gw * gh, team = this.teams[this.own[i]], n = Math.ceil(R / CELL);
+    let foe = -1, fd = R * R;
+    const k = this.cellOf(x[i], y[i]), kx = k % gw, ky = k / gw | 0;
+    for (let yy = Math.max(0, ky - n); yy <= Math.min(gh - 1, ky + n); yy++)
+      for (let xx = Math.max(0, kx - n); xx <= Math.min(gw - 1, kx + n); xx++) {
+        const kk = yy * gw + xx, m = mask[kk];
+        if (!m) continue;
+        for (let q = 0; q < this.owners; q++) if (m >> q & 1 && this.teams[q] !== team)
+          for (let j = head[q * cells + kk]; j >= 0; j = next[j]) {
+            if (dead[j]) continue;
+            const a = x[j] - x[i], b = y[j] - y[i], d = a * a + b * b;
+            if (d < fd) { fd = d; foe = j; }
+          }
+      }
+    return foe;
+  }
+
   step() {
-    if (this.result) return;
+    if (this.winner !== null) return;
     const dt = STEP;
-    this.time += dt;
-    const t = this.time, { x, y, vx, vy, tx, ty, own, st, home, via, ph, dead } = this;
+    this.tick++; this.time = this.tick * dt;
+    const t = this.time, { x, y, vx, vy, tx, ty, own, kind, st, home, via, ph, dead, cd } = this;
 
     for (const c of this.colonies) {
-      c.flash = Math.max(0, c.flash - dt * 4);
+      c.flash = Math.max(0, c.flash - dt * 4); c.shield = Math.max(0, c.shield - dt);
       if (c.owner < 0) continue;
-      const rate = 0.75 * c.level * (c.type === 'vivero' ? 1.7 : c.type === 'fortin' ? 0.6 : 1) * this.prod[c.owner];
-      c.spawn += rate * dt;
-      while (c.spawn >= 1) { c.spawn--; if (this.count[c.owner] < this.cap(c.owner)) this.spawn(c); }
+      c.spawn += rateOf(c) * KINDS[TYPES[c.type].kind].rate * this.prod[c.owner] * dt;
+      while (c.spawn >= 1) { c.spawn--; if (this.pop[c.owner] < this.cap(c.owner)) this.spawn(c); }
     }
 
-    // Rejilla espacial por bando
     const { gw, gh, head, next, mask } = this, cells = gw * gh;
     head.fill(-1); mask.fill(0);
-    const cellOf = i => {
-      const cx = Math.min(gw - 1, Math.max(0, (x[i] / CELL | 0) + 1)), cy = Math.min(gh - 1, Math.max(0, (y[i] / CELL | 0) + 1));
-      return cy * gw + cx;
-    };
     for (let i = 0; i < this.n; i++) {
-      const k = cellOf(i), h = own[i] * cells + k;
+      if (dead[i]) continue;
+      const k = this.cellOf(x[i], y[i]), h = own[i] * cells + k;
       next[i] = head[h]; head[h] = i; mask[k] |= 1 << own[i];
     }
 
     const n0 = this.n;
     for (let i = 0; i < n0; i++) {
       if (dead[i]) continue;
-      const o = own[i];
-      // Combate: busca el enemigo más cercano en las celdas vecinas
-      let foe = -1, fd = CELL * CELL;
-      const k = cellOf(i), kx = k % gw, ky = k / gw | 0;
-      for (let yy = Math.max(0, ky - 1); yy <= Math.min(gh - 1, ky + 1); yy++)
-        for (let xx = Math.max(0, kx - 1); xx <= Math.min(gw - 1, kx + 1); xx++) {
-          const kk = yy * gw + xx, m = mask[kk] & ~(1 << o);
-          if (!m) continue;
-          for (let q = 0; q < this.owners; q++) if (m >> q & 1)
-            for (let j = head[q * cells + kk]; j >= 0; j = next[j]) {
-              if (dead[j]) continue;
-              const d = (x[j] - x[i]) ** 2 + (y[j] - y[i]) ** 2;
-              if (d < fd) { fd = d; foe = j; }
-            }
+      const K = KINDS[kind[i]], foe = this.nearest(i, CELL);
+      if (foe >= 0) {
+        const a = x[foe] - x[i], b = y[foe] - y[i], h = Math.max(K.hit, KINDS[kind[foe]].hit);
+        if (a * a + b * b < h * h) {
+          const back = KINDS[kind[foe]].atk;
+          this.hurt(foe, K.atk); this.hurt(i, back);
+          if (dead[i]) continue;
         }
-      if (foe >= 0 && fd < HIT * HIT) { this.kill(i); this.kill(foe); continue; }
+      }
+      if (K.range) {
+        cd[i] -= dt;
+        if (cd[i] <= 0) {
+          const v = foe >= 0 && !dead[foe] ? foe : this.nearest(i, K.range);
+          if (v >= 0) { this.events.push({ t: 'spit', x: x[i], y: y[i], tx: x[v], ty: y[v], o: own[i] }); this.hurt(v, K.shot); cd[i] = K.every; } else cd[i] = 0.2;
+        }
+      }
 
-      let gx, gy, sp = UNIT_SPEED, turn = 5;
+      let gx, gy, sp = this.boost[own[i]] > 0 ? K.speed * 1.7 : K.speed, turn = 5;
       const s = st[i];
       if (s === ORBIT) {
         const c = this.colonies[home[i]], w = ph[i];
-        const R = c.r + 16 + 30 * (0.5 + 0.5 * Math.sin(w * 7.3)), a = w + t * (0.45 + 0.2 * Math.sin(w * 3.1));
-        gx = c.x + Math.cos(a) * R; gy = c.y + Math.sin(a) * R;
+        const R = c.r + 20 + 34 * (0.5 + 0.5 * dsin(w * 7.3)), a = w + t * (0.4 + 0.18 * dsin(w * 3.1));
+        gx = c.x + dcos(a) * R; gy = c.y + dsin(a) * R;
       } else if (s === HOVER) {
-        gx = tx[i] + Math.cos(t * 1.3 + ph[i]) * 7; gy = ty[i] + Math.sin(t * 1.1 + ph[i] * 2) * 7;
+        gx = tx[i] + dcos(t * 1.3 + ph[i]) * 7; gy = ty[i] + dsin(t * 1.1 + ph[i] * 2) * 7;
       } else if (via[i] >= 0) {
         const g = this.gates[via[i] >> 1], fwd = !(via[i] & 1);
         gx = fwd ? g.ax : g.bx; gy = fwd ? g.ay : g.by;
-        if ((gx - x[i]) ** 2 + (gy - y[i]) ** 2 < 24 * 24) {
-          const ox = fwd ? g.bx : g.ax, oy = fwd ? g.by : g.ay, a = ph[i];
-          x[i] = ox + Math.cos(a) * 16; y[i] = oy + Math.sin(a) * 16; via[i] = -1;
-          this.events.push({ t: 'gate', x: ox, y: oy, o });
+        const a = gx - x[i], b = gy - y[i];
+        if (a * a + b * b < 576) {
+          const ox = fwd ? g.bx : g.ax, oy = fwd ? g.by : g.ay;
+          x[i] = ox + dcos(ph[i]) * 16; y[i] = oy + dsin(ph[i]) * 16; via[i] = -1;
+          this.events.push({ t: 'gate', x: ox, y: oy, o: own[i] });
           continue;
         }
       } else {
         gx = tx[i]; gy = ty[i];
-        const d = Math.hypot(gx - x[i], gy - y[i]);
+        const d = hyp(gx - x[i], gy - y[i]);
         if (s === GO_POINT) { if (d < 8) st[i] = HOVER; }
         else {
           const c = this.colonies[home[i]];
-          if (s === GO_GATHER) { if (d < c.r + 45) st[i] = ORBIT; }
+          if (s === GO_GATHER) { if (d < c.r + 50) st[i] = ORBIT; }
           else if (d < c.r) { this.arrive(i, c); if (dead[i]) continue; }
         }
       }
-      if (foe >= 0 && s <= HOVER) { gx = x[foe]; gy = y[foe]; turn = 9; }
+      const chase = foe >= 0 && !dead[foe] && s <= HOVER && !K.range;
+      if (chase) { gx = x[foe]; gy = y[foe]; turn = 9; }
 
       let dx = gx - x[i], dy = gy - y[i];
-      const d = Math.hypot(dx, dy) || 1;
-      if (s <= HOVER && foe < 0) sp = Math.min(sp, d * 3);
-      for (const k of this.inks) if ((x[i] - k.x) ** 2 + (y[i] - k.y) ** 2 < k.r * k.r) { sp *= 0.42; break; }
+      const d = hyp(dx, dy) || 1;
+      if (s <= HOVER && !chase) sp = Math.min(sp, d * 3);
+      for (const k of this.inks) { const a = x[i] - k.x, b = y[i] - k.y; if (a * a + b * b < k.r * k.r) { sp *= 0.42; break; } }
       dx = dx / d * sp; dy = dy / d * sp;
-      if (s > HOVER) { // ligera ondulación al nadar
-        const w = Math.sin(t * 5 + ph[i] * 4) * 0.22;
-        const ex = dx - dy * w; dy = dy + dx * w; dx = ex;
-        for (const k of this.currents) if ((x[i] - k.x) ** 2 + (y[i] - k.y) ** 2 < k.r * k.r) { dx += k.ax; dy += k.ay; }
+      if (s > HOVER) { // ondulación al nadar
+        const w = dsin(t * 5 + ph[i] * 4) * 0.22, ex = dx - dy * w;
+        dy = dy + dx * w; dx = ex;
+        for (const k of this.currents) { const a = x[i] - k.x, b = y[i] - k.y; if (a * a + b * b < k.r * k.r) { dx += k.ax; dy += k.ay; } }
       }
       const f = Math.min(1, turn * dt);
       vx[i] += (dx - vx[i]) * f; vy[i] += (dy - vy[i]) * f;
@@ -290,51 +416,69 @@ export class Sim {
     for (const c of this.colonies) if (c.type === 'fortin' && c.owner >= 0) {
       c.cool -= dt;
       if (c.cool > 0) continue;
-      let best = -1, bd = FORT_RANGE ** 2;
-      for (let i = 0; i < this.n; i++) if (own[i] !== c.owner && !dead[i]) {
-        const d = (x[i] - c.x) ** 2 + (y[i] - c.y) ** 2;
+      let best = -1, bd = fortRange * fortRange;
+      for (let i = 0; i < this.n; i++) if (!dead[i] && this.foes(own[i], c.owner)) {
+        const a = x[i] - c.x, b = y[i] - c.y, d = a * a + b * b;
         if (d < bd) { bd = d; best = i; }
       }
-      if (best >= 0) { this.events.push({ t: 'zap', x: c.x, y: c.y, tx: x[best], ty: y[best], o: c.owner }); this.kill(best); c.cool = 0.6 / c.level; }
+      if (best >= 0) { this.events.push({ t: 'zap', x: c.x, y: c.y, tx: x[best], ty: y[best], o: c.owner }); this.hurt(best, 2); c.cool = 0.7 / (0.6 + c.level * 0.4); }
     }
 
     for (const u of this.urchins) {
-      const [px, py] = u.path[u.k], d = Math.hypot(px - u.x, py - u.y);
+      const [px, py] = u.path[u.k], d = hyp(px - u.x, py - u.y);
       if (d < 3) u.k = (u.k + 1) % u.path.length;
       else { u.x += (px - u.x) / d * u.speed * dt; u.y += (py - u.y) / d * u.speed * dt; }
       u.cool -= dt;
-      if (u.cool <= 0) for (let i = 0; i < this.n; i++)
-        if (!dead[i] && (x[i] - u.x) ** 2 + (y[i] - u.y) ** 2 < (u.r + 5) ** 2) { this.kill(i); u.cool = 0.09; break; }
+      if (u.cool <= 0) for (let i = 0; i < this.n; i++) {
+        const a = x[i] - u.x, b = y[i] - u.y;
+        if (!dead[i] && a * a + b * b < (u.r + 5) * (u.r + 5)) { this.hurt(i, 2); u.cool = 0.09; break; }
+      }
     }
 
-    for (let i = this.n - 1; i >= 0; i--) if (dead[i]) this.removeAt(i);
+    this.sea(dt);
     this.judge(dt);
+    for (let i = this.n - 1; i >= 0; i--) if (dead[i]) this.removeAt(i);
   }
 
   removeAt(i) {
     const j = --this.n;
-    if (i !== j) for (const a of [this.x, this.y, this.vx, this.vy, this.tx, this.ty, this.ph, this.own, this.st, this.sel, this.home, this.via, this.dead]) a[i] = a[j];
+    if (i !== j) { for (const f of FIELDS) this[f][i] = this[f][j]; this.sel[i] = this.sel[j]; }
     this.dead[j] = 0;
   }
 
   judge(dt) {
-    const has = new Array(MAX_OWNERS).fill(0);
+    const has = [0, 0, 0, 0], T = this.teams;
     for (const c of this.colonies) if (c.owner >= 0) has[c.owner]++;
-    for (let o = 0; o < this.owners; o++) if (this.alive[o] && !has[o] && this.count[o] < 12) {
+    for (let o = 0; o < this.owners; o++) if (this.alive[o] && !has[o] && this.pop[o] < 11) {
       this.alive[o] = false;
       for (let i = 0; i < this.n; i++) if (this.own[i] === o) this.kill(i);
       this.events.push({ t: 'out', o });
     }
-    const g = this.goal;
-    if (!this.alive[0]) { this.result = 'lose'; return; }
-    if (!this.alive.some((a, i) => a && i > 0)) { this.result = 'win'; return; }
-    if (g.type === 'survive' && this.time >= g.time) this.result = 'win';
-    if (g.type === 'hold') {
-      const o = this.colonies[g.colony].owner;
-      if (o >= 0) {
-        this.hold[o] += dt;
-        if (this.hold[o] >= g.time) this.result = o === 0 ? 'win' : 'lose';
-      }
+    const up = new Set(); this.alive.forEach((a, o) => a && up.add(T[o]));
+    if (!this.level.versus && !this.alive[0]) this.winner = -1;
+    else if (up.size <= 1) this.winner = up.size ? [...up][0] : -1;
+    else if (this.goal.type === 'survive' && this.time >= this.goal.time) this.winner = T[0];
+    else if (this.goal.type === 'hold') {
+      const o = this.colonies[this.goal.colony].owner;
+      if (o >= 0 && (this.hold[T[o]] += dt) >= this.goal.time) this.winner = T[o];
     }
+  }
+
+  // ---- Sincronización en línea
+  hash() {
+    let h = this.n ^ this.seed;
+    for (let i = 0; i < this.n; i += 3) h = Math.imul(h ^ this.uid[i] ^ (this.x[i] * 64 | 0) ^ (this.y[i] * 64 | 0) << 12, 16777619);
+    for (const c of this.colonies) h = Math.imul(h ^ (c.owner + 2) ^ (c.hp * 16 | 0), 16777619);
+    return h | 0;
+  }
+  dump() {
+    const { energy, boost, pearls, pearlAt, seed, tick, nextUid, n, hold, alive, stats, count, pop, colonies, urchins, winner } = this;
+    const arr = {}; for (const f of FIELDS) arr[f] = Array.from(this[f].subarray(0, n));
+    return JSON.parse(JSON.stringify({ energy, boost, pearls, pearlAt, seed, tick, nextUid, n, hold, alive, stats, count, pop, colonies, urchins, winner, arr }));
+  }
+  restore(d) {
+    const { arr, ...rest } = d; Object.assign(this, rest); this.time = this.tick * STEP;
+    for (const f of FIELDS) { this[f].fill(0); this[f].set(arr[f]); }
+    this.sel.fill(0); this.events.length = 0;
   }
 }

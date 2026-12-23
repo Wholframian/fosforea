@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Fosforea</title>
-<meta name="claude:search" content="Fosforea, juego de estrategia en tiempo real para móvil. Haz crecer colonias luminosas en el fondo del mar, envía bancos de larvas y conquista el arrecife. Campaña de 24 niveles y escaramuzas. Género: conquista en tiempo real minimalista.">
+<meta name="claude:search" content="Fosforea, juego de estrategia en tiempo real para móvil. Haz crecer colonias luminosas en el fondo del mar, envía bancos de larvas y conquista el arrecife. Campaña de 24 niveles, escaramuzas y partidas 1 vs 1 y 2 vs 2. Género: conquista en tiempo real minimalista.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#0c3143">
 <meta name="description" content="Estrategia en tiempo real en el fondo del mar, para el móvil.">
@@ -22,11 +22,16 @@
     <output id="clock">0:00</output>
   </header>
   <p id="tip" hidden></p>
-  <footer>
+  <footer class="side">
     <button id="b-all">Todas</button>
-    <button id="b-frac" aria-label="Porcentaje que seleccionas">100 %</button>
+    <button id="b-clear" hidden aria-label="Soltar selección"><b id="nsel"></b> ×</button>
+    <button data-frac="0" aria-label="Porcentaje que envías">100 %</button>
     <button id="b-speed" aria-label="Velocidad">1×</button>
-    <button id="b-clear" hidden>Soltar <b id="nsel"></b></button>
+    <span class="powers" data-powers="0"></span>
+  </footer>
+  <footer class="side top" id="side2" hidden>
+    <button data-frac="1" aria-label="Porcentaje que envía el jugador de arriba">100 %</button>
+    <span class="powers" data-powers="1"></span>
   </footer>
 </div>
 
