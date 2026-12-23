@@ -1,4 +1,4 @@
-import { ORBIT, HOVER, GO_POINT, GO_ENTER, NEUTRAL, KINDS, CORAZA, ESPINA, growCost, maxHp, rateOf, SIZES } from './sim.js';
+import { ORBIT, HOVER, GO_POINT, GO_ENTER, GO_HUNT, NEUTRAL, KINDS, CORAZA, ESPINA, growCost, maxHp, rateOf, SIZES } from './sim.js';
 
 // skill: 0 (fácil) … 3 (experta). Ninguna hace trampas: ven y producen lo mismo que tú.
 // every: segundos entre decisiones · acts: decisiones por turno · margin: superioridad que exige
@@ -80,6 +80,7 @@ export class Bot {
     for (let i = 0; i < s.n; i++) {
       if (s.dead[i]) continue;
       const v = val(s, i), st = s.st[i], q = s.own[i], enemy = s.foes(q, o);
+      if (st === GO_HUNT) continue;
       if (st <= HOVER || st === GO_POINT) { const c = this.near(i); (q === o ? mine : enemy ? foe : ally)[c] += v; continue; }
       const c = s.home[i];
       if (q === o) sent[c] += v;
@@ -143,6 +144,15 @@ export class Bot {
 
     // Poderes
     if (s.level.powers && this.skill > 0) this.magic(foeIn, foe, sent, friend, hostile);
+
+    // Jefe: golpearlo con fuerza suficiente mientras esté expuesto
+    if (s.bossOpen && s.foes(o, s.boss.o)) {
+      const have = total(), b = s.boss;
+      if (have > Math.min(45, b.hp * 0.6 + 5)) {
+        const ids = []; for (let i = 0; i < s.n; i++) if (s.own[i] === o && !s.dead[i] && s.st[i] <= HOVER && free[this.near(i)] > 8 && s.rand() < 0.75) ids.push(i);
+        s.orderHunt(ids); free.fill(0);
+      }
+    }
 
     // 3. Expansión, ataque y crecimiento: lo que más rinde por unidad gastada
     const full = s.pop[o] > s.cap(o) * 0.85, power = new Array(4).fill(0);

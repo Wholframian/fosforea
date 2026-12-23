@@ -16,8 +16,8 @@ function play(level, seed, skill = 2, limit = 900) {
 }
 let bad = 0;
 for (const l of LEVELS) {
-  if (l.id % parts !== part) continue;
-  l.colonies.forEach((a, i) => { for (const b of l.colonies.slice(0, i)) if (Math.hypot(a[0] - b[0], a[1] - b[1]) < RAD[a[2]] + RAD[b[2]] + 12) console.log('  solapadas', l.name, a, b); if (a[0] < 50 || a[0] > 850 || a[1] < 50 || a[1] > 1350) console.log('  fuera', l.name, a); });
+  if (l.id % parts !== part || l.id < (+process.env.DESDE || 0)) continue;
+  l.colonies.forEach((a, i) => { for (const b of l.colonies.slice(0, i)) if (Math.hypot(a[0] - b[0], a[1] - b[1]) < RAD[a[2]] + RAD[b[2]] + 12) console.log('  solapadas', l.name, a, b); if (a[0] < 50 || a[0] > (l.w || 900) - 50 || a[1] < 50 || a[1] > (l.h || 1400) - 50) console.log('  fuera', l.name, a); });
   const rs = []; for (let i = 1; i <= RUNS; i++) rs.push(play(withDiff(l, DIFF), i, DIFF === 2 ? 3 : 2));
   const wins = rs.filter(r => r.r === 'gana').length; if (!wins) bad++;
   console.log(String(l.id + 1).padStart(2), l.name.padEnd(18), `${wins}/${RUNS}`, rs.map(r => `${r.r}:${r.t}`).join(' '), 'pico', Math.max(...rs.map(r => r.peak)));
