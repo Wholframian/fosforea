@@ -328,6 +328,7 @@ const SCREENS = {
     <div><dt>Enviar</dt><dd>Toca el destino, o arrastra directamente desde tu colonia.</dd></div>
     <div><dt>Crecer</dt><dd>Envía unidades a una colonia tuya: primero se cura y luego sube de nivel. El número central es su nivel y los puntos, hasta dónde llega.</dd></div>
     <div><dt>Conquistar</dt><dd>Una colonia gris pide unas cuantas unidades. Una enemiga hay que apagarla antes, y al caer pierde un nivel.</dd></div>
+    <div><dt>Defender</dt><dd>Las unidades que rodean una colonia salen solas a frenar a quien la ataca. Si la dejas vacía, queda indefensa. Las espinas no salen: disparan desde su sitio.</dd></div>
     <div><dt>Tamaños</dt><dd>De pequeña a gigante. Las grandes crían más, aguantan más y llegan a más nivel, pero cuestan más. Toca una gris o enemiga para ver qué es.</dd></div></dl>
     <h3 class="sec">Unidades</h3><div class="zoo">${KINDS.map((k, i) => `<div><img src="${unitIcon(i, t)}" alt=""><span><b style="color:var(--ink)">${k.name}.</b> ${UNIT_TEXT[i]}</span></div>`).join('')}</div>
     <h3 class="sec">Poderes</h3><dl><div><dt>Oleada, ${POWERS.oleada.cost} de energía</dt><dd>Tus unidades nadan mucho más rápido durante ${POWERS.oleada.time} segundos.</dd></div><div><dt>Escudo, ${POWERS.escudo.cost}</dt><dd>Una colonia no recibe daño durante ${POWERS.escudo.time} segundos.</dd></div><div><dt>Estallido, ${POWERS.estallido.cost}</dt><dd>Daña a todos los enemigos de una zona.</dd></div><div><dt>Perlas</dt><dd>Pasa por encima con cualquier unidad para ganar energía.</dd></div></dl>

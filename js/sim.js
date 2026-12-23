@@ -44,6 +44,7 @@ const GROW = [0, 40, 75, 120];
 const NEED = [0, 18, 32, 48, 66];
 const CELL = 26;
 export const fortRange = 125;
+const ALERT = 150, PIN = 24; // distancia a la que sale la defensa, y a la que un defensor frena a un atacante
 
 export const rateOf = (c, level = c.level) => RATE[level] * SIZES[c.maxLevel].rate * TYPES[c.type].rate; // valor por segundo aproximado
 export const growCost = c => c.level < c.maxLevel ? Math.round(GROW[c.level] * SIZES[c.maxLevel].cost) : 0;
@@ -111,7 +112,7 @@ export class Sim {
 
     this.gw = Math.ceil(this.w / CELL) + 2; this.gh = Math.ceil(this.h / CELL) + 2;
     this.head = new Int32Array(this.gw * this.gh * MAX_OWNERS);
-    this.next = new Int32Array(MAX_UNITS);
+    this.next = new Int32Array(MAX_UNITS); this.foeOf = new Int32Array(MAX_UNITS);
     this.mask = new Uint8Array(this.gw * this.gh);
 
     const start = level.start || [30, 30, 30, 30], first = {};
@@ -325,6 +326,34 @@ export class Sim {
     return foe;
   }
 
+  // Defensa: quien rodea una colonia amiga sale al encuentro de los que vienen a atacarla.
+  // Cada atacante recibe los defensores justos, así el resto cubre a los demás.
+  guard() {
+    const { x, y, own, st, home, kind, hp, dead, foeOf } = this, C = this.colonies;
+    foeOf.fill(-1, 0, this.n);
+    const raid = C.map(() => null), army = C.map(() => null);
+    for (let i = 0; i < this.n; i++) {
+      if (dead[i]) continue;
+      if (st[i] === GO_ENTER || st[i] === GO_POINT || st[i] === HOVER) for (const c of C) {
+        if (c.owner < 0 || !this.foes(own[i], c.owner)) continue;
+        const a = x[i] - c.x, b = y[i] - c.y, R = c.r + (st[i] === GO_ENTER && home[i] === c.i ? ALERT : 75);
+        if (a * a + b * b < R * R) (raid[c.i] ||= []).push({ i, d: a * a + b * b, need: Math.ceil(hp[i] / 2) });
+      }
+      else if (st[i] === ORBIT) { const c = C[home[i]]; if (c.owner >= 0 && !this.foes(own[i], c.owner) && !KINDS[kind[i]].range) (army[c.i] ||= []).push(i); }
+    }
+    for (const c of C) {
+      const R = raid[c.i], A = army[c.i];
+      if (!R || !A) continue;
+      R.sort((p, q) => p.d - q.d || p.i - q.i); // primero, los que están más cerca de entrar
+      const idle = new Set(A);
+      for (let round = 0; round < 2 && idle.size; round++) for (const e of R) for (let k = round ? 1 : e.need; k > 0 && idle.size; k--) {
+        let best = -1, bd = 1e9;
+        for (const j of idle) { const a = x[j] - x[e.i], b = y[j] - y[e.i], d = a * a + b * b; if (d < bd) { bd = d; best = j; } }
+        foeOf[best] = e.i; idle.delete(best);
+      }
+    }
+  }
+
   step() {
     if (this.winner !== null) return;
     const dt = STEP;
@@ -346,6 +375,7 @@ export class Sim {
       next[i] = head[h]; head[h] = i; mask[k] |= 1 << own[i];
     }
 
+    this.guard();
     const n0 = this.n;
     for (let i = 0; i < n0; i++) {
       if (dead[i]) continue;
@@ -394,8 +424,15 @@ export class Sim {
           else if (d < c.r) { this.arrive(i, c); if (dead[i]) continue; }
         }
       }
-      const chase = foe >= 0 && !dead[foe] && s <= HOVER && !K.range;
-      if (chase) { gx = x[foe]; gy = y[foe]; turn = 9; }
+      // A quién persigue: al enemigo de al lado o, si defiende, al atacante que le toca
+      let prey = foe >= 0 && !dead[foe] ? foe : -1;
+      if (s > HOVER && prey >= 0) { // un atacante no puede ignorar a un defensor que le cierra el paso
+        const c = s === GO_ENTER ? this.colonies[home[i]] : null, a = x[prey] - x[i], b = y[prey] - y[i];
+        if (!c || c.owner < 0 || st[prey] !== ORBIT || home[prey] !== c.i || a * a + b * b > PIN * PIN) prey = -1;
+      }
+      if (prey < 0 && s === ORBIT && this.foeOf[i] >= 0 && !dead[this.foeOf[i]]) { prey = this.foeOf[i]; sp *= 1.2; }
+      const chase = prey >= 0 && !K.range;
+      if (chase) { gx = x[prey]; gy = y[prey]; turn = 9; }
 
       let dx = gx - x[i], dy = gy - y[i];
       const d = hyp(dx, dy) || 1;

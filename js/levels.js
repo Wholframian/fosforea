@@ -58,7 +58,7 @@ export const LEVELS = [
   // ---- Los Remolinos
   { zone: 2, name: 'El atajo', owners: 2, ai: [1],
     colonies: spin(2, [[200, 1200, 2, 0], [640, 1190, 1], [430, 910, 3, -1, 'normal', 2]]), gates: [[150, 970, 750, 430]] },
-  { zone: 2, name: 'Tinta', owners: 2, ai: [2], prod: [1, 0.9], tip: 'El espinar cría espinas, que disparan de lejos. Los dardos las alcanzan antes.',
+  { zone: 2, name: 'Tinta', owners: 2, ai: [2], prod: [1, 0.85], tip: 'El espinar cría espinas, que disparan de lejos. Los dardos las alcanzan antes.',
     colonies: [[450, 700, 3], ...spin(2, [[450, 1240, 2, 0], [160, 1010, 2, -1, 'espinar'], [740, 980, 1]])],
     inks: [{ x: 450, y: 960, r: 130 }, { x: 450, y: 440, r: 130 }] },
   { zone: 2, name: 'Puerta trasera', owners: 3, ai: [1, 1], prod: [1, 0.9, 0.9],
@@ -74,7 +74,7 @@ export const LEVELS = [
   // ---- La Fosa
   { zone: 3, name: 'Fortines', owners: 2, ai: [2], prod: [1, 0.9],
     colonies: spin(2, [[450, 1250, 2, 0], [180, 1060, 2, -1, 'concha'], [710, 1050, 1], [450, 880, 2, -1, 'fortin', 2]]) },
-  { zone: 3, name: 'El guardián', owners: 2, ai: [2],
+  { zone: 3, name: 'El guardián', owners: 2, ai: [2], prod: [1, 0.85],
     colonies: [[450, 700, 4, -1, 'normal', 2], ...spin(2, [[250, 1240, 2, 0], [670, 1140, 2, -1, 'espinar'], [160, 930, 1]])],
     urchins: [{ path: [[270, 520], [630, 520], [630, 880], [270, 880]], speed: 55 }] },
   { zone: 3, name: 'Trinchera', owners: 3, ai: [2, 2], prod: [1.05, 0.85, 0.85],
