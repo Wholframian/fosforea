@@ -6,9 +6,9 @@ import { Sound } from './audio.js';
 import { Input } from './input.js';
 import { Net, TURN } from './net.js';
 
-const $ = id => document.getElementById(id), menu = $('menu'), hud = $('hud');
+const screen_ = window.screen, $ = id => document.getElementById(id), menu = $('menu'), hud = $('hud');
 const KEY = 'fosforea-v1';
-const save = { stars: {}, music: true, fx: true, vibrate: true, speed: 1, diff: 1, custom: {}, versus: {} };
+const save = { stars: {}, music: true, fx: true, vibrate: true, speed: 1, diff: 1, full: true, custom: {}, versus: {} };
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch {}
 save.custom = { rivals: 1, skill: 1, size: 1, hazards: true, ...save.custom };
 save.versus = { mode: 'todos', skill: 1, size: 1, hazards: true, pace: 1, ...save.versus };
@@ -20,7 +20,9 @@ snd.music = save.music; snd.fx = save.fx;
 let sim, bots = [], level, kind = 'demo', me = 0, screen = 'home', acc = 0, frac = [1, 1], ping = null, endAt = 0, tut = 0, tipUntil = 0;
 let pending = [], turns = [], wantState = new Set(), pace = 1, stalled = 0;
 const online = () => kind === 'host' || kind === 'client', demo = () => kind === 'demo';
-const running = () => screen !== 'end' && (screen !== 'pause' || online());
+const upright = () => innerHeight > innerWidth && !okPortrait && matchMedia('(pointer: coarse)').matches;
+let okPortrait = false;
+const running = () => !(upright() && screen === 'play' && !online()) && screen !== 'end' && (screen !== 'pause' || online());
 
 // ---------- Partida
 function begin(l, { as = 'solo', seat = 0, seed = (Math.random() * 1e9) | 0, ai } = {}) {
@@ -34,11 +36,18 @@ function begin(l, { as = 'solo', seat = 0, seed = (Math.random() * 1e9) | 0, ai 
   input.clear(); input.shared = as === 'shared'; input.ui.hint = null;
   R.setSim(sim, me, as === 'shared');
 }
+// Pantalla completa y en horizontal. Android solo deja girarla tras un toque y a pantalla completa.
+async function landscape() {
+  try { if (save.full && !document.fullscreenElement && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }); } catch {}
+  try { await screen_.orientation?.lock?.('landscape'); } catch {}
+}
+function rotateHint() { $('rotate').hidden = !(screen === 'play' && upright()); }
 function play(l, o) {
+  landscape();
   begin(l, o); frac = [1, 1]; tut = l.tutorial ? 1 : 0; show('play'); layout();
   const g = l.goal, name = R.team(me).name.toLowerCase();
   tip(tut ? '' : g?.type === 'survive' ? `Aguanta ${clock(g.time)} sin perder todas tus colonias.` : g?.type === 'hold' ? `Domina la colonia central durante ${g.time} segundos en total.`
-    : kind === 'shared' ? 'Arrastrad desde vuestras colonias. Ámbar abajo, rival arriba.' : online() ? `Tu color es ${name}.${l.teams ? ` Tu aliado es ${R.team(3 - me).name.toLowerCase()}.` : ''}` : l.teams ? 'Tu aliado es coral. Los rivales son lila y hielo.' : l.tip || '', 7);
+    : kind === 'shared' ? innerWidth > innerHeight ? 'Arrastrad desde vuestras colonias. Ámbar a la izquierda, carmín a la derecha.' : 'Arrastrad desde vuestras colonias. Ámbar abajo, rival arriba.' : online() ? `Tu color es ${name}.${l.teams ? ` Tu aliado es ${R.team(3 - me).name.toLowerCase()}.` : ''}` : l.teams ? 'Tu aliado es coral. Los rivales son lila y hielo.' : l.tip || '', 7);
 }
 function tip(text, secs = 0) { $('tip').textContent = text; $('tip').hidden = !text; tipUntil = secs ? performance.now() + secs * 1000 : 0; }
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -212,7 +221,9 @@ $('b-pause').onclick = () => pause();
 function pause() { if (screen === 'play' && sim.winner === null) show('pause'); }
 document.addEventListener('visibilitychange', () => { if (document.hidden && !online()) pause(); snd.pause(document.hidden); });
 addEventListener('pointerdown', () => snd.unlock(), true);
-addEventListener('resize', () => R.resize());
+addEventListener('resize', () => { R.resize(); input.clear(); rotateHint(); });
+$('b-rotate').onclick = landscape;
+$('b-portrait').onclick = () => { okPortrait = true; rotateHint(); };
 addEventListener('keydown', e => { if (e.key === 'Escape') screen === 'pause' ? show('play') : goBack(); });
 
 // ---------- En línea
@@ -285,7 +296,7 @@ const opts = (set, key, label, list) => `<fieldset><legend>${label}</legend><div
 const toggle = (key, label) => `<button data-toggle="${key}" aria-pressed="${save[key]}">${label}: ${save[key] ? 'sí' : 'no'}</button>`;
 const back = (t, extra = '') => `<div class="bar"><button class="round" data-go="home" aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>${t}</h2>${extra}</div>`;
 const SKILL = [[0, 'Fácil'], [1, 'Media'], [2, 'Difícil'], [3, 'Experta']], SIZE = [[0, 'Pocas'], [1, 'Normal'], [2, 'Muchas']], PACE = [[1, 'Tranquilo'], [1.5, 'Medio'], [2, 'Rápido']], MODE = [['todos', '1 vs 1'], ['parejas', '2 vs 2']];
-const seats = () => { const pairs = lobby.mode === 'parejas', pal = paletteFor({ teams: pairs }); return `<div class="seats">${(pairs ? [0, 3, 1, 2] : [0, 1]).map(i => { const on = lobby.seats[i], mine = i === lobby.me; return `<div class="seat${on ? '' : ' ai'}" style="background:${pal[i].c}">${pal[i].name}<small>${mine ? 'Tú' : on ? 'Jugador' : pairs ? 'IA, o libre' : 'Esperando'}</small></div>`; }).join('')}</div>`; };
+const seats = () => { const pairs = lobby.mode === 'parejas', pal = paletteFor({ teams: pairs }); return `<div class="seats${pairs ? '' : ' two'}">${(pairs ? [0, 3, 1, 2] : [0, 1]).map(i => { const on = lobby.seats[i], mine = i === lobby.me; return `<div class="seat${on ? '' : ' ai'}" style="background:${pal[i].c}">${pal[i].name}<small>${mine ? 'Tú' : on ? 'Jugador' : pairs ? 'IA, o libre' : 'Esperando'}</small></div>`; }).join('')}</div>`; };
 const UNIT_TEXT = ['Equilibrada. La cría la anémona.', 'Muy rápido, ideal contra espinas. Aporta menos al conquistar. Lo cría la medusa.', 'Lenta y muy resistente. Vale por tres y media al conquistar. La cría la concha.', 'Dispara de lejos y frena a las corazas. La cría el espinar.'];
 
 const SCREENS = {
@@ -298,21 +309,21 @@ const SCREENS = {
     `<div class="zone">${opts('', 'diff', 'Dificultad', [[0, 'Fácil'], [1, 'Normal'], [2, 'Difícil']]).replace('<div class="opts">', '<div class="opts" style="grid-template-columns:none">')}</div>` +
     ZONES.map((z, k) => `<section class="zone"><h3>${z.name}</h3><p>${z.text}</p><div>${LEVELS.filter(l => l.zone === k).map(l =>
       `<button class="lvl${l.id === next() ? ' next' : ''}" data-level="${l.id}" ${open(l.id) ? '' : 'disabled'}><b>${l.id + 1}</b>${l.name}${dots(save.stars[l.id] || 0)}</button>`).join('')}</div></section>`).join(''),
-  custom: () => `<section class="sheet"><h2>Escaramuza</h2><p>Un arrecife nuevo cada vez, todos contra todos.</p>
+  custom: () => `<section class="sheet wide"><h2>Escaramuza</h2>
     ${opts('custom', 'rivals', 'Rivales', [[1, '1'], [2, '2'], [3, '3']])}${opts('custom', 'skill', 'Dificultad', SKILL)}${opts('custom', 'size', 'Colonias', SIZE)}${opts('custom', 'hazards', 'Corrientes, remolinos y erizos', [[true, 'Con ellos'], [false, 'Sin ellos']])}
     <button class="go" data-act="skirmish">Empezar</button><button data-go="home">Volver</button></section>`,
-  versus: () => `<section class="sheet"><h2>1 vs 1 y 2 vs 2</h2>${opts('versus', 'mode', 'Modo', MODE)}${opts('versus', 'skill', 'Nivel de la IA', SKILL)}${opts('versus', 'size', 'Colonias', SIZE)}${opts('versus', 'pace', 'Ritmo entre jugadores', PACE)}
+  versus: () => `<section class="sheet wide head"><h2>1 vs 1 y 2 vs 2</h2>${opts('versus', 'mode', 'Modo', MODE)}${opts('versus', 'skill', 'Nivel de la IA', SKILL)}${opts('versus', 'size', 'Colonias', SIZE)}${opts('versus', 'pace', 'Ritmo entre jugadores', PACE)}
     <button class="go" data-go="online">En línea</button><div class="row"><button data-act="shared">En este móvil</button><button data-act="versus-ai">Contra la IA</button></div>
-    <p>${save.versus.mode === 'parejas' ? 'La IA ocupa los puestos que queden libres.' : 'En este móvil, cada jugador se sienta a un lado.'}</p><button data-go="home">Volver</button></section>`,
-  online: () => `<section class="sheet"><h2>En línea</h2><p>Crea una sala y pasa el código, o escribe el de otra persona.</p><button class="go" data-act="host">Crear sala</button>
+    <p class="note">${save.versus.mode === 'parejas' ? 'La IA ocupa los puestos que queden libres.' : 'En este móvil, cada jugador usa un lado de la pantalla.'}</p><button data-go="home">Volver</button></section>`,
+  online: () => `<section class="sheet wide"><h2>En línea</h2><p>Crea una sala y pasa el código, o escribe el de otra persona.</p><button class="go" data-act="host">Crear sala</button>
     <input id="code" maxlength="5" placeholder="Código" aria-label="Código de la sala" autocomplete="off" autocapitalize="characters" spellcheck="false"><button data-act="join">Unirse</button><button data-go="versus">Volver</button></section>`,
   lobby: () => { const pairs = lobby.mode === 'parejas', ready = pairs || lobby.seats[1]; return net?.isHost
-    ? `<section class="sheet"><h2>Tu sala</h2><div class="code">${lobby.code}</div><button data-act="share">Compartir enlace</button>${seats()}${pairs ? '<button data-act="swap">Cambiar de equipo</button>' : ''}
+    ? `<section class="sheet wide"><h2>Tu sala</h2><div class="code">${lobby.code}</div><button data-act="share">Compartir enlace</button>${seats()}${pairs ? '<button data-act="swap">Cambiar de equipo</button>' : ''}
       <button class="go" data-act="start" ${ready ? '' : 'disabled style="opacity:.5"'}>${ready ? 'Empezar' : 'Esperando rival'}</button><button data-act="leave">Cerrar sala</button></section>`
-    : `<section class="sheet"><h2>Estás dentro</h2>${seats()}${pairs ? '<button data-act="swap">Cambiar de equipo</button>' : ''}<p>La partida empieza cuando quiera el anfitrión.</p><button data-act="leave">Salir</button></section>`; },
+    : `<section class="sheet wide"><h2>Estás dentro</h2>${seats()}${pairs ? '<button data-act="swap">Cambiar de equipo</button>' : ''}<p>La partida empieza cuando quiera el anfitrión.</p><button data-act="leave">Salir</button></section>`; },
   notice: ({ title, text, busy, retry }) => `<section class="sheet"><h2>${title}</h2><p>${text}</p>${busy ? '<button data-act="leave">Cancelar</button>' : `<button class="go" data-go="${retry ? 'online' : 'home'}">${retry ? 'Volver a intentar' : 'Volver al menú'}</button>`}</section>`,
-  settings: () => `<section class="sheet"><h2>Ajustes</h2>${toggle('music', 'Música')}${toggle('fx', 'Efectos')}${toggle('vibrate', 'Vibración')}<button data-go="home">Volver</button></section>`,
-  help: () => { const t = paletteFor({})[0]; return `<section class="sheet"><h2>Cómo se juega</h2><dl>
+  settings: () => `<section class="sheet wide"><h2>Ajustes</h2>${toggle('music', 'Música')}${toggle('fx', 'Efectos')}${toggle('vibrate', 'Vibración')}${toggle('full', 'Pantalla completa')}<button data-go="home">Volver</button></section>`,
+  help: () => { const t = paletteFor({})[0]; return `<section class="sheet wide"><h2>Cómo se juega</h2><dl>
     <div><dt>Seleccionar</dt><dd>Toca una colonia tuya, o arrastra sobre el agua para rodear unidades. Doble toque: todas.</dd></div>
     <div><dt>Enviar</dt><dd>Toca el destino, o arrastra directamente desde tu colonia.</dd></div>
     <div><dt>Crecer</dt><dd>Envía unidades a una colonia tuya: primero se cura y luego sube de nivel. El número central es su nivel y los puntos, hasta dónde llega.</dd></div>
@@ -321,12 +332,12 @@ const SCREENS = {
     <h3 class="sec">Unidades</h3><div class="zoo">${KINDS.map((k, i) => `<div><img src="${unitIcon(i, t)}" alt=""><span><b style="color:var(--ink)">${k.name}.</b> ${UNIT_TEXT[i]}</span></div>`).join('')}</div>
     <h3 class="sec">Poderes</h3><dl><div><dt>Oleada, ${POWERS.oleada.cost} de energía</dt><dd>Tus unidades nadan mucho más rápido durante ${POWERS.oleada.time} segundos.</dd></div><div><dt>Escudo, ${POWERS.escudo.cost}</dt><dd>Una colonia no recibe daño durante ${POWERS.escudo.time} segundos.</dd></div><div><dt>Estallido, ${POWERS.estallido.cost}</dt><dd>Daña a todos los enemigos de una zona.</dd></div><div><dt>Perlas</dt><dd>Pasa por encima con cualquier unidad para ganar energía.</dd></div></dl>
     <h3 class="sec">El mar</h3><p>El fortín dispara a quien se acerca. Las corrientes empujan, la tinta frena, los remolinos teletransportan y los erizos devoran unidades de cualquiera. Pellizca para acercar la cámara.</p><button data-go="home">Volver</button></section>`; },
-  pause: () => `<section class="sheet"><h2>${online() ? 'Menú' : 'Pausa'}</h2><p>${online() ? 'La partida en línea sigue en marcha.' : level.name}</p><button class="go" data-go="play">Seguir</button>${online() ? '' : '<button data-act="retry">Reiniciar</button>'}${toggle('music', 'Música')}${toggle('fx', 'Efectos')}<button data-act="quit">${online() ? 'Abandonar' : 'Salir al menú'}</button></section>`,
+  pause: () => `<section class="sheet wide"><h2>${online() ? 'Menú' : 'Pausa'}</h2><p>${online() ? 'La partida en línea sigue en marcha.' : level.name}</p><button class="go" data-go="play">Seguir</button>${online() ? '' : '<button data-act="retry">Reiniciar</button>'}${toggle('music', 'Música')}${toggle('fx', 'Efectos')}<button data-act="quit">${online() ? 'Abandonar' : 'Salir al menú'}</button></section>`,
   end: ({ win, stars }) => {
     const camp = kind === 'solo' && !level.custom, st = sim.stats[me], w = level.teams ? (sim.winner ? 'lila y hielo' : 'ámbar y coral') : R.team(Math.max(0, sim.winner)).name.toLowerCase();
     const title = kind === 'shared' ? `Gana ${w}` : win ? 'El arrecife es tuyo' : 'Tu luz se ha apagado';
     const again = kind === 'client' ? '<p>Si el anfitrión quiere la revancha, empezará sola.</p>' : kind === 'host' ? '<button class="go" data-act="lobby">Volver a la sala</button>' : '';
-    return `<section class="sheet"><h2>${title}</h2>${camp && win ? dots(stars, true) : ''}${!win && camp ? '<p>Prueba a crecer antes de atacar, a usar los poderes, o baja la dificultad en Campaña.</p>' : ''}
+    return `<section class="sheet wide"><h2>${title}</h2>${camp && win ? dots(stars, true) : ''}${!win && camp ? '<p>Prueba a crecer antes de atacar, a usar los poderes, o baja la dificultad en Campaña.</p>' : ''}
     ${camp && win && stars < 3 ? `<p>${level.goal?.type === 'survive' ? 'Termina con 4 colonias para lograr las 3 perlas.' : `Gana antes de ${clock(level.par)} para lograr las 3 perlas.`}</p>` : ''}
     <div class="nums"><div><b>${clock(sim.time)}</b>tiempo</div><div><b>${st.made}</b>unidades</div><div><b>${st.captured}</b>conquistas</div></div>
     ${again || (win && camp && level.id < LEVELS.length - 1 ? `<button class="go" data-level="${level.id + 1}">Siguiente nivel</button><button data-act="retry">Repetir</button>` : `<button class="go" data-act="retry">${win || !camp ? 'Repetir' : 'Reintentar'}</button>`)}<button data-act="quit">Salir al menú</button></section>`;
@@ -335,7 +346,7 @@ const SCREENS = {
 function show(name, data) {
   const same = screen === name, y = menu.scrollTop;
   screen = name; menu.innerHTML = SCREENS[name](data); menu.scrollTop = same ? y : 0;
-  hud.hidden = name !== 'play'; menu.className = name === 'play' ? '' : name === 'home' ? 'dim' : 'over';
+  hud.hidden = name !== 'play'; rotateHint(); menu.className = name === 'play' ? '' : name === 'home' ? 'dim' : 'over';
   if (!['play', 'pause', 'end'].includes(name) && !demo()) begin(demoLevel(), { as: 'demo' });
   if (name === 'map' && !same) menu.querySelector('.next')?.scrollIntoView({ block: 'center' });
   try { if (name !== 'home' && !history.state?.in) history.pushState({ in: 1 }, ''); } catch {}

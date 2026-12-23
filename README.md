@@ -11,6 +11,8 @@ Juego de estrategia en tiempo real para el móvil. Haces crecer colonias luminos
 
 ## Controles
 
+Se juega en horizontal: tu base a la izquierda, la selección junto al pulgar izquierdo y los poderes junto al derecho.
+
 | Gesto | Acción |
 | --- | --- |
 | Tocar una colonia tuya | Selecciona sus larvas |

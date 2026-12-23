@@ -70,14 +70,15 @@ export class Renderer {
     this.sim = sim; this.me = me; this.local = local; this.setPalette(paletteFor(sim.level));
     this.parts.length = this.rings.length = this.zaps.length = 0; this.bg = null;
     const home = sim.colonies.find(c => c.owner === me);
-    this.flip = !!home && me > 0 && home.y < sim.h / 2; // tu base, siempre abajo
+    this.far = !!home && me > 0 && home.y < sim.h / 2;
     this.fit();
   }
   fit() {
-    const v = this.view, top = this.local ? 86 : 74, bot = 92;
-    v.rot = !this.local && this.W > this.H * 1.1; // en horizontal, el mapa se tumba
+    const v = this.view; v.rot = this.W > this.H; // en horizontal, el mapa se tumba
+    this.flip = v.rot ? !this.far : this.far;     // tu base, siempre a la izquierda (o abajo en vertical)
+    const top = v.rot ? 22 : this.local ? 86 : 74, bot = v.rot ? 4 : 92, side = v.rot ? 76 : 0;
     const [w, h] = v.rot ? [this.sim.h, this.sim.w] : [this.sim.w, this.sim.h];
-    v.fit = Math.min(this.W / (w - 40), (this.H - top - bot) / (h - 60));
+    v.fit = Math.min((this.W - side * 2) / (w - 40), (this.H - top - bot) / (h - (v.rot ? 30 : 60)));
     v.s = v.fit; v.x = this.sim.w / 2; v.y = this.sim.h / 2; v.oy = (top - bot) / 2;
   }
   toWorld(px, py) {
@@ -257,6 +258,8 @@ export class Renderer {
     b = { v, S }; this.bodies.set(key, b); return b;
   }
 
+  upright() { if (this.view.rot) this.g.rotate(Math.PI / 2); if (this.flip) this.g.rotate(Math.PI); }
+
   colony(c, t) {
     const { g } = this, q = this.team(c.owner), live = c.owner !== NEUTRAL, r = c.r;
     if (c.type === 'fortin') { g.strokeStyle = q.c; g.globalAlpha = live ? 0.35 : 0.13; g.lineWidth = 2; g.setLineDash([3, 10]); g.beginPath(); g.arc(c.x, c.y, fortRange, 0, TAU); g.stroke(); g.setLineDash([]); g.globalAlpha = 1; }
@@ -274,9 +277,8 @@ export class Renderer {
       }
     }
     const b = this.body(c), z = b.S * (1 + c.flash * 0.05 + (live && !this.reduced ? Math.sin(t * 2 + c.i) * 0.012 : 0));
-    g.drawImage(b.v, c.x - z / 2, c.y - z / 2, z, z);
     // Nivel en el centro y yemas pendientes debajo; siempre derecho, gire como gire el mapa
-    g.save(); g.translate(c.x, c.y); if (this.view.rot) g.rotate(Math.PI / 2); if (this.flip) g.rotate(Math.PI);
+    g.save(); g.translate(c.x, c.y); this.upright(); g.drawImage(b.v, -z / 2, -z / 2, z, z);
     g.fillStyle = q.l; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 ${r * 0.86}px Grandstander, sans-serif`; g.fillText(c.level, 0, r * 0.08);
     if (c.maxLevel > 1) for (let i = 0; i < c.maxLevel; i++) { const a = Math.PI / 2 - (i - (c.maxLevel - 1) / 2) * 0.42; g.beginPath(); g.arc(Math.cos(a) * r * 0.75, Math.sin(a) * r * 0.75, r * 0.085 + 1, 0, TAU); g.fillStyle = i < c.level ? q.l : q.d; g.fill(); }
     g.restore();
@@ -287,10 +289,11 @@ export class Renderer {
   }
 
   urchin(u, t) {
-    const { g } = this; g.strokeStyle = '#1b0f2c'; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath();
+    const { g } = this; g.save(); g.translate(u.x, u.y); this.upright(); g.translate(-u.x, -u.y); g.strokeStyle = '#1b0f2c'; g.lineWidth = 4; g.lineCap = 'round'; g.beginPath();
     for (let i = 0; i < 22; i++) { const a = i / 22 * TAU + t * 0.6, R = u.r * (i % 2 ? 1.4 : 1.1); g.moveTo(u.x, u.y); g.lineTo(u.x + Math.cos(a) * R, u.y + Math.sin(a) * R); } g.stroke();
     const h = g.createRadialGradient(u.x - 6, u.y - 8, 2, u.x, u.y, u.r * 0.75); h.addColorStop(0, '#6a4585'); h.addColorStop(1, '#23123a'); g.fillStyle = h; g.beginPath(); g.arc(u.x, u.y, u.r * 0.75, 0, TAU); g.fill();
     for (const s of [-1, 1]) { g.fillStyle = '#ffe27a'; g.beginPath(); g.arc(u.x + s * 7, u.y - 2, 4.6, 0, TAU); g.fill(); g.fillStyle = '#23123a'; g.beginPath(); g.arc(u.x + s * 6, u.y - 1, 2.1, 0, TAU); g.fill(); }
+    g.restore();
   }
 
   overlay(ui, t) {
